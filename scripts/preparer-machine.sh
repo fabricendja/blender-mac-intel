@@ -10,7 +10,9 @@
 #    /usr/local, que le compilateur fouille par défaut. Sans ce masque, une bibliothèque
 #    pourrait se lier à celles de Homebrew, absentes chez l'utilisateur final.
 #
-# Variables : XCODE_APP, NETTOYER (1 ou 0), MASQUER_USR_LOCAL (1 ou 0), MESURES.
+# Variables : XCODE_APP, NETTOYER (1 ou 0), MASQUER_USR_LOCAL (1 ou 0), MESURES,
+# OUTILS_EN_PLUS (formules Homebrew de plus, ex. « ccache » pour Blender : elles doivent
+# s'installer ici, avant le masque, qu'une installation plus tardive déferait).
 # Compatible avec le bash 3.2 de macOS.
 set -euo pipefail
 
@@ -57,8 +59,9 @@ export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 \
   HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1 HOMEBREW_NO_ANALYTICS=1 HOMEBREW_NO_ENV_HINTS=1
 t=$(date +%s)
 # Liste de build_environment/macos/macos_setup.sh, plus coreutils (gtimeout) et zstd.
+# shellcheck disable=SC2086 # OUTILS_EN_PLUS est une liste de formules
 brew install --quiet autoconf automake bison dos2unix flex libtool meson ninja pkg-config yasm \
-  coreutils zstd >/dev/null
+  coreutils zstd ${OUTILS_EN_PLUS:-} >/dev/null
 journal "Outils Homebrew installés en $(( $(date +%s) - t )) s ($(brew list --formula | wc -l | tr -d ' ') formules sur la machine)"
 brew list --formula --versions > "$MESURES/homebrew-formules.txt"
 
@@ -101,7 +104,7 @@ fi
 verifier_outils() {
   local manquants="" t
   for t in autoconf automake bison glibtoolize flex ninja pkg-config yasm dos2unix meson \
-    gtimeout zstd cmake git; do
+    gtimeout zstd cmake git ${OUTILS_EN_PLUS:-}; do
     "$t" --version >/dev/null 2>&1 || manquants="$manquants $t"
   done
   echo 'puts ok' | tclsh >/dev/null 2>&1 || manquants="$manquants tclsh"

@@ -1,0 +1,176 @@
+# Compile Blender pour les Mac Intel, le teste, et dépose le .dmg dans une version en brouillon.
+#
+# Bibliothèques : la version en brouillon deps-<version> (deps.yml), ou l'artifact
+# « bibliotheques-<version> » d'un run de deps.yml (champ bibliotheques_run).
+# Le .dmg ne passe jamais par un artifact de workflow, que tout le monde peut télécharger dans un
+# dépôt public : il va directement dans la version en brouillon v<version>-intel.<numero>.
+#
+# Essai court, sans bibliothèques : jusqua = sources (clone et fichiers LFS seulement).
+# Si la compilation dépasse le temps donné, ccache est sauvé : relancer, elle reprend plus vite.
+name: Blender
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version de Blender (tag v<version> sur projects.blender.org)
+        type: string
+        default: "5.3.0"
+      numero:
+        description: Numéro de fabrication (version en brouillon v<version>-intel.<numero>)
+        type: string
+        default: "1"
+      bibliotheques_run:
+        description: Run de deps.yml dont prendre les bibliothèques (vide = version deps-<version>)
+        type: string
+        default: ""
+      jusqua:
+        description: Dernière étape à faire
+        type: choice
+        options: [tout, sources, configurer]
+        default: tout
+      cmake_args:
+        description: Options CMake de plus (ex. -DWITH_LEGACY_MACOS_X64_LINKER=ON)
+        type: string
+        default: ""
+      minutes:
+        description: Minutes de compilation au plus, comptées depuis le début du job
+        type: string
+        default: "300"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: blender-${{ inputs.version }}
+  cancel-in-progress: false
+
+jobs:
+  blender:
+    name: Blender ${{ inputs.version }} x86_64
+    runs-on: macos-15-intel
+    timeout-minutes: 355
+    permissions:
+      contents: write # version en brouillon (bibliothèques et .dmg) ; jeton donné à ces étapes seules
+      actions: read # artifact d'un run de deps.yml
+    env:
+      BLENDER_VERSION: ${{ inputs.version }}
+      NUMERO: ${{ inputs.numero }}
+      BIBLIOTHEQUES_RUN: ${{ inputs.bibliotheques_run }}
+      JUSQUA: ${{ inputs.jusqua }}
+      CMAKE_ARGS: ${{ inputs.cmake_args }}
+      MINUTES: ${{ inputs.minutes }}
+      SRC: /Users/runner/blender
+      BUILD: /Users/runner/build
+      MESURES: /Users/runner/mesures
+      CCACHE_DIR: /Users/runner/ccache
+      CCACHE_MAXSIZE: 5G
+      CCACHE_BASEDIR: /Users/runner
+      CCACHE_COMPILERCHECK: content
+    steps:
+      - name: Contrôle des paramètres et heure limite
+        run: |
+          case "$BLENDER_VERSION" in
+            *[!0-9.]* | "" | .* | *. | *..*) echo "::error::version invalide : '$BLENDER_VERSION'"; exit 1 ;;
+          esac
+          case "$NUMERO" in
+            "" | *[!0-9]*) echo "::error::numero doit être un nombre entier (reçu : '$NUMERO')"; exit 1 ;;
+          esac
+          case "$BIBLIOTHEQUES_RUN" in
+            *[!0-9]*) echo "::error::bibliotheques_run doit être un numéro de run (reçu : '$BIBLIOTHEQUES_RUN')"; exit 1 ;;
+          esac
+          case "$MINUTES" in
+            "" | *[!0-9]*) echo "::error::minutes doit être un nombre entier (reçu : '$MINUTES')"; exit 1 ;;
+          esac
+          echo "FIN_EPOCH=$(( $(date +%s) + MINUTES * 60 ))" >> "$GITHUB_ENV"
+
+      - name: Recette
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Préparer la machine
+        env:
+          NETTOYER: "0" # 108 Go libres au départ suffisent (mesuré) ; le nettoyage coûte 6 min
+          OUTILS_EN_PLUS: ccache
+        run: scripts/preparer-machine.sh
+
+      - name: Sources de Blender
+        run: scripts/compiler-blender.sh sources
+
+      - name: Bibliothèques macos_x64
+        if: inputs.jusqua != 'sources'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: scripts/compiler-blender.sh bibliotheques "$BIBLIOTHEQUES_RUN"
+
+      - name: Cache de compilation (ccache)
+        if: inputs.jusqua == 'tout'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /Users/runner/ccache
+          key: ccache-${{ inputs.version }}-macos_x64-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ccache-${{ inputs.version }}-macos_x64-
+
+      - name: Configurer
+        if: inputs.jusqua != 'sources'
+        run: scripts/compiler-blender.sh configurer
+
+      - name: Compiler
+        id: compiler
+        if: inputs.jusqua == 'tout'
+        run: scripts/compiler-blender.sh compiler
+
+      - name: Sauver le cache de compilation
+        if: always() && steps.compiler.outcome != 'skipped'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /Users/runner/ccache
+          key: ccache-${{ inputs.version }}-macos_x64-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Heure limite atteinte
+        if: steps.compiler.outputs.fini == 'false'
+        run: |
+          echo "::error::Compilation inachevée dans le temps donné. ccache est sauvé : relancer le workflow."
+          exit 1
+
+      - name: Signer (ad hoc)
+        if: steps.compiler.outputs.fini == 'true'
+        run: scripts/fabriquer-dmg.sh signer
+
+      - name: Tester
+        if: steps.compiler.outputs.fini == 'true'
+        run: scripts/compiler-blender.sh tester
+
+      - name: Fabriquer le .dmg
+        if: steps.compiler.outputs.fini == 'true'
+        run: scripts/fabriquer-dmg.sh dmg /Users/runner/livraison
+
+      - name: Déposer dans la version en brouillon
+        if: steps.compiler.outputs.fini == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          TAG="v$BLENDER_VERSION-intel.$NUMERO"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --draft \
+              --title "Blender $BLENDER_VERSION pour Mac Intel (non officiel), fabrication $NUMERO" \
+              --notes "Fabriqué par le run $RUN_ID. Brouillon de travail, non publié."
+          fi
+          gh release upload "$TAG" /Users/runner/livraison/* --clobber
+          echo "Déposé dans la version en brouillon $TAG : $(ls /Users/runner/livraison | tr '\n' ' ')"
+
+      - name: Bilan
+        if: always()
+        run: scripts/compiler-blender.sh bilan >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Journaux
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: journaux-blender-${{ inputs.version }}-${{ inputs.numero }}
+          path: /Users/runner/mesures/
+          retention-days: 14

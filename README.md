@@ -21,7 +21,7 @@ Ce dépôt recompile Blender 5.3.0 pour les Mac Intel à partir du code source o
 Tout se compile sur les machines Mac Intel de GitHub Actions (`macos-15-intel`), à partir du tag officiel `v5.3.0`.
 
 1. [deps.yml](.github/workflows/deps.yml) compile les bibliothèques (`build_files/build_environment`) pour x86_64. La compilation complète dépasse les 6 h permises à un job, alors elle avance par relais : chaque job reprend l’état du précédent.
-2. `blender.yml` (à venir) compile Blender avec ces bibliothèques, vérifie la version, l’architecture de chaque binaire et le rendu Cycles d’une image, puis fabrique le `.dmg`.
+2. `blender.yml` compile Blender avec ces bibliothèques, vérifie la version, l’architecture de chaque binaire et le rendu Cycles d’une image, puis fabrique le `.dmg`.
 
 Les durées, l’espace disque et les échecs relevés à chaque passage sont notés dans [docs/MESURES.md](docs/MESURES.md).
 
@@ -41,4 +41,4 @@ Blender 5.0 dropped official builds for Intel Macs, and 4.5 LTS (supported until
 
 Cycles renders on the CPU only, since Cycles on Metal has required Apple silicon since 4.3. The viewport and EEVEE use Metal; the code still supports Intel and AMD GPUs, but the Blender Foundation stopped testing them in 5.0.
 
-Everything is built on GitHub's Intel macOS runners. `deps.yml` builds the libraries in a chain of jobs, each under the 6-hour limit, and `blender.yml` (coming) builds Blender, runs smoke tests and packages the `.dmg`. The recipe is licensed GPL-2.0-or-later, like Blender.
+Everything is built on GitHub's Intel macOS runners. `deps.yml` builds the libraries in a chain of jobs, each under the 6-hour limit, and `blender.yml` builds Blender, runs smoke tests and packages the `.dmg`. The recipe is licensed GPL-2.0-or-later, like Blender.
