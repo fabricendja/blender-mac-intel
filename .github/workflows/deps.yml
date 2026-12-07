@@ -21,8 +21,8 @@ on:
         required: true
       minutes:
         description: Minutes de compilation par relais, comptées depuis le début du job
-        type: number
-        default: 300
+        type: string
+        default: "300"
         required: true
       reprendre_run:
         description: Numéro d'un run dont on reprend le dernier état (vide pour partir de zéro)
