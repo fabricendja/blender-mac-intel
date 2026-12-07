@@ -1,0 +1,167 @@
+# Un relais de compilation des bibliothèques : appelé plusieurs fois à la suite par deps.yml.
+name: Relais des bibliothèques
+
+on:
+  workflow_call:
+    inputs:
+      numero:
+        description: Numéro du relais (1, 2, 3…)
+        type: string
+        required: true
+      precedent:
+        description: Numéro du relais précédent, vide pour le premier
+        type: string
+        default: ""
+      version:
+        type: string
+        required: true
+      cibles:
+        type: string
+        required: true
+      minutes:
+        description: Minutes de compilation au plus, comptées depuis le début du job
+        type: number
+        required: true
+      reprendre_run:
+        description: Run dont le premier relais reprend l'état (vide pour partir de zéro)
+        type: string
+        default: ""
+    outputs:
+      fini:
+        description: "true si les cibles sont toutes compilées"
+        value: ${{ jobs.relais.outputs.fini }}
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  relais:
+    name: Relais ${{ inputs.numero }}
+    runs-on: macos-15-intel
+    timeout-minutes: 355
+    outputs:
+      fini: ${{ steps.compiler.outputs.fini }}
+    env:
+      BLENDER_VERSION: ${{ inputs.version }}
+      CIBLES: ${{ inputs.cibles }}
+      MINUTES: ${{ inputs.minutes }}
+      SRC: /Users/runner/bsrc
+      BD: /Users/runner/bd
+      PAQUETS: /Users/runner/paquets
+      MESURES: /Users/runner/mesures
+      ETAT: etat-deps-${{ inputs.version }}.tar.zst
+    steps:
+      - name: Heure limite de compilation
+        run: echo "FIN_EPOCH=$(( $(date +%s) + MINUTES * 60 ))" >> "$GITHUB_ENV"
+
+      - name: Recette
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Préparer la machine
+        run: scripts/preparer-machine.sh
+
+      - name: Sources de Blender
+        run: scripts/deps-relais.sh sources
+
+      - name: Clé du cache des sources des bibliothèques
+        id: cle
+        run: echo "cle=paquets-$(shasum -a 256 "$SRC/build_files/build_environment/cmake/versions.cmake" | cut -c1-16)" >> "$GITHUB_OUTPUT"
+
+      - name: Sources des bibliothèques, depuis le cache
+        id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /Users/runner/paquets
+          key: ${{ steps.cle.outputs.cle }}
+
+      - name: État du relais précédent
+        if: inputs.precedent != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ env.ETAT }}
+          path: /Users/runner/etat
+
+      - name: État d'un run précédent
+        if: inputs.precedent == '' && inputs.reprendre_run != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ env.ETAT }}
+          path: /Users/runner/etat
+          run-id: ${{ inputs.reprendre_run }}
+          github-token: ${{ github.token }}
+
+      - name: Restaurer l'état
+        if: inputs.precedent != '' || inputs.reprendre_run != ''
+        run: scripts/deps-relais.sh restaurer /Users/runner/etat
+
+      - name: Configurer
+        run: scripts/deps-relais.sh configurer
+
+      - name: Mettre les sources des bibliothèques en cache
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /Users/runner/paquets
+          key: ${{ steps.cle.outputs.cle }}
+
+      - name: Compiler
+        id: compiler
+        run: scripts/deps-relais.sh compiler
+
+      # Arrêt à l'heure limite ou échec : on garde l'état pour reprendre.
+      - name: Élaguer les chantiers terminés
+        if: always() && steps.compiler.outputs.fini == 'false'
+        run: scripts/deps-relais.sh elaguer
+
+      - name: Sauver l'état
+        if: always() && steps.compiler.outputs.fini == 'false'
+        run: scripts/deps-relais.sh sauver "/Users/runner/$ETAT"
+
+      - name: Transmettre l'état au relais suivant
+        if: always() && steps.compiler.outputs.fini == 'false'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: /Users/runner/${{ env.ETAT }}
+          archive: false
+          overwrite: true
+          retention-days: 3
+          if-no-files-found: error
+
+      # Tout est compilé : on vérifie et on emballe lib/macos_x64.
+      - name: Emballer les bibliothèques
+        if: steps.compiler.outputs.fini == 'true' && inputs.cibles == 'install'
+        run: scripts/deps-relais.sh emballer /Users/runner/livraison
+
+      - name: Transmettre les bibliothèques
+        if: steps.compiler.outputs.fini == 'true' && inputs.cibles == 'install'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bibliotheques-${{ inputs.version }}
+          path: /Users/runner/livraison/
+          compression-level: 0
+          retention-days: 3
+          if-no-files-found: error
+
+      - name: Bilan
+        if: always()
+        run: scripts/deps-relais.sh bilan >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Journaux d'erreur des bibliothèques
+        if: failure()
+        run: |
+          mkdir -p "$MESURES/erreurs"
+          find "$BD/build" -path '*-stamp/*' \( -name '*-err.log' -o -name '*-out.log' \) -size +0 \
+            -exec cp {} "$MESURES/erreurs/" \; 2>/dev/null || true
+          find "$BD/build" -name config.log -newer "$MESURES/configurer.log" \
+            -exec sh -c 'cp "$1" "$2/$(echo "$1" | tr / _)"' _ {} "$MESURES/erreurs" \; 2>/dev/null || true
+
+      - name: Journaux
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: journaux-relais-${{ inputs.numero }}
+          path: /Users/runner/mesures/
+          retention-days: 14
