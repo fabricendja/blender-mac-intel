@@ -3,7 +3,8 @@
 # s'est arrêté à l'heure limite sans avoir fini. Le dernier dépose l'archive dans une
 # version en brouillon « deps-<version> », visible seulement par les responsables du dépôt.
 #
-# Essai court : cibles = external_python et minutes = 40 (force un passage de relais).
+# Essai court : cibles = external_python. Pour tester vite le passage de relais sur la
+# compilation complète : minutes_relais_1 = 25.
 name: Bibliothèques macOS Intel
 
 on:
@@ -24,6 +25,10 @@ on:
         type: string
         default: "300"
         required: true
+      minutes_relais_1:
+        description: "Minutes du premier relais seulement (vide = comme les autres) ; un petit nombre teste vite le passage de relais"
+        type: string
+        default: ""
       reprendre_run:
         description: Numéro d'un run dont on reprend le dernier état (vide pour partir de zéro)
         type: string
@@ -44,7 +49,7 @@ jobs:
       numero: "1"
       version: ${{ inputs.version }}
       cibles: ${{ inputs.cibles }}
-      minutes: ${{ inputs.minutes }}
+      minutes: ${{ inputs.minutes_relais_1 || inputs.minutes }}
       reprendre_run: ${{ inputs.reprendre_run }}
 
   relais-2:

@@ -110,19 +110,29 @@ verifier_outils() {
   echo "$manquants"
 }
 if [ "${MASQUER_USR_LOCAL:-1}" = 1 ]; then
-  for d in /usr/local/include /usr/local/lib; do
-    if [ -e "$d" ]; then
-      journal "Masqué : $d ($(ls "$d" | wc -l | tr -d ' ') entrées)"
-      sudo mv "$d" "$d.masque"
+  if [ -e /usr/local/include ]; then
+    journal "Masqué : /usr/local/include ($(ls /usr/local/include | wc -l | tr -d ' ') entrées)"
+    sudo mv /usr/local/include /usr/local/include.masque
+  fi
+  # /usr/local/lib garde ses dossiers python3.x, dont meson a besoin (premier passage,
+  # run 47720100269) : on n'en retire que les bibliothèques et ce qui sert à les trouver.
+  sudo mkdir -p /usr/local/lib.masque
+  n=0
+  for f in /usr/local/lib/*.dylib /usr/local/lib/*.a /usr/local/lib/*.la /usr/local/lib/*.so \
+    /usr/local/lib/pkgconfig /usr/local/lib/cmake; do
+    if [ -e "$f" ] || [ -L "$f" ]; then
+      sudo mv "$f" /usr/local/lib.masque/
+      n=$((n + 1))
     fi
   done
+  journal "Masqué : $n bibliothèques et dossiers de /usr/local/lib ; restent : $(ls /usr/local/lib | head -20 | tr '\n' ' ')"
   # pkg-config ne cherche plus dans /usr/local ; PKG_CONFIG_PATH, que posent les recettes
   # de Blender, reste lu.
   exporter PKG_CONFIG_LIBDIR /var/empty
   manquants=$(verifier_outils)
   if [ -n "$manquants" ]; then
-    journal "Outils cassés par le masque :$manquants. Masque de /usr/local/lib retiré."
-    sudo mv /usr/local/lib.masque /usr/local/lib
+    journal "Outils cassés par le masque :$manquants. Bibliothèques de /usr/local/lib remises en place."
+    for f in /usr/local/lib.masque/*; do sudo mv "$f" /usr/local/lib/; done
   fi
 fi
 
