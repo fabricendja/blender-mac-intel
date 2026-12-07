@@ -18,6 +18,12 @@ Relevé du 07/12/2026 (run 47720100269) :
 | 07/12/2026 | 47719692355 | external_python | 0 | | | | | | Refusé au lancement : `minutes` arrivait en texte |
 | 07/12/2026 | 47720100269 | external_python | 1 | 449 s | 283 s, 123 archives, 2,3 Go | 6 min 53 s | 108 Go, 244 Go | aucun (fini) | Réussi : bzip2, ffi, lzma, python, sqlite, ssl, zlib |
 
+## Blender
+
+| Date | Run | Jusqu’à | Préparation | Sources | Bibliothèques | Compilation | Tests et .dmg | Résultat |
+|---|---|---|---|---|---|---|---|---|
+| 07/12/2026 | 47733747831 | sources | 53 s, sans nettoyage (108 Go libres) | clone 33 s (457 Mo), LFS 17 s (512 Mo), aucun pointeur hors `tests/` | | | | Réussi |
+
 ## Échecs et correctifs
 
 - Run 47719692355 : `Unexpected value '35'`. Une valeur saisie au lancement d’un `workflow_dispatch` arrive en texte, et le workflow appelé l’attendait en nombre. `minutes` est désormais un texte, contrôlé par le shell.

@@ -70,7 +70,7 @@ sources() {
     head -20 "$MESURES/lfs-pointeurs.txt"
     exit 1
   fi
-  journal "Fichiers LFS récupérés en $(( $(date +%s) - t )) s ($(taille "$SRC") ; $(libre))"
+  journal "Fichiers LFS : $(git -C "$SRC" lfs ls-files | awk '$2 == "*"' | wc -l | tr -d ' ') récupérés en $(( $(date +%s) - t )) s, $(git -C "$SRC" lfs ls-files | awk '$2 == "-"' | wc -l | tr -d ' ') laissés en pointeur sous tests/ ($(taille "$SRC") ; $(libre))"
 
   for p in "$RECETTE/patches/$BLENDER_VERSION/blender"/*.patch; do
     [ -e "$p" ] || continue
